@@ -322,7 +322,8 @@ end
 @testset "Rounding of large boosts is not decoded as a boost" begin
     # Event 25714 of a simulated e+e- -> pi+ pi- J/psi(-> e+ e-) sample at 4230 MeV,
     # in the order (pi+, pi-, e+, e-). The electrons have γ ≈ 2300 and 4000, and the
-    # rounding error of the relative rotation of the e- exceeds sqrt(eps).
+    # rounding error of the relative rotation of the e- can exceed sqrt(eps). It
+    # depends on the platform: 1.7e-8 on aarch64, 1.3e-8 on x64.
     objs_local = (
         FourVector(0.11041301488876343, 0.8191307783126831, 0.011109740473330021; E = 0.8383135199546814),
         FourVector(0.033870331943035126, 0.03745348006486893, 0.08269280940294266; E = 0.1699054092168808),
@@ -335,8 +336,7 @@ end
         (ToHelicityFrame((3, 4, 2)), ToHelicityFrame((3, 4)), ToHelicityFrameParticle2(4)),
     )
     relatives = map(p -> compare_instruction_paths(path_ref, p, objs_local).relative, paths)
-    residual(t) = maximum(abs, t.Λ[:, 4] .- [0, 0, 0, 1])
-    @test maximum(residual, relatives) > sqrt(eps())
+    @test all(t -> t.scale > 5e6, relatives)
 
     rebuild(a) = InstructionalDecayTrees._su2_rz(a.ϕ) *
                  InstructionalDecayTrees._su2_ry(a.θ) *
@@ -357,6 +357,16 @@ end
             @test decode_lorentz_helicity(boost(ξ) * relative).ξ ≈ abs(ξ) rtol = 1e-2
         end
     end
+
+    # the same on every platform: a fixed error above sqrt(eps) is rounding
+    # for the scale of these boosts, and invalid for a matrix without them
+    Λ = InstructionalDecayTrees._ry_xyze(0.8)
+    Λ[4, 4] -= 2e-8
+    U = InstructionalDecayTrees._su2_ry(0.8)
+    for relative in relatives
+        @test wigner_zyz(LorentzTracker(Λ, U, relative.scale); atol = 1e-10).θ ≈ 0.8
+    end
+    @test_throws ErrorException wigner_zyz(LorentzTracker(Λ, U); atol = 1e-10)
 
     # a matrix without cancelled boosts keeps the fixed tolerance
     @test_throws ArgumentError wigner_zyz(boost(1e-7))
