@@ -47,7 +47,9 @@ function _apply_step_with_tracking(state::TrackedState, transform; U_step)
     # vectors. The SU(2) side cannot be inferred — SU(2)→SO(3) is 2:1, so the
     # vector action does not determine the spinor sign — hence U_step is a
     M_step = _step_matrix(transform, Tobj)
-    new_tracker = LorentzTracker(M_step * state.tracker.Λ, U_step * state.tracker.U)
+    Λ = state.tracker.Λ
+    scale = _product_scale(M_step, _lorentz_factor(M_step), Λ, state.tracker.scale)
+    new_tracker = LorentzTracker(M_step * Λ, U_step * state.tracker.U, scale)
     return TrackedState(new_objs, new_tracker)
 end
 

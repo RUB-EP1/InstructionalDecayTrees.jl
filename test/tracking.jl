@@ -318,3 +318,49 @@ end
     @test ang.θ / π ≈ 0.0004819884356761267 atol = 1e-8
     @test abs(wrap2(ang.ϕ + ang.ψ)) / π ≈ 0.7685257868157153 atol = 1e-8
 end
+
+@testset "Rounding of large boosts is not decoded as a boost" begin
+    # Event 25714 of a simulated e+e- -> pi+ pi- J/psi(-> e+ e-) sample at 4230 MeV,
+    # in the order (pi+, pi-, e+, e-). The electrons have γ ≈ 2300 and 4000, and the
+    # rounding error of the relative rotation of the e- exceeds sqrt(eps).
+    objs_local = (
+        FourVector(0.11041301488876343, 0.8191307783126831, 0.011109740473330021; E = 0.8383135199546814),
+        FourVector(0.033870331943035126, 0.03745348006486893, 0.08269280940294266; E = 0.1699054092168808),
+        FourVector(0.506537675857544, 1.0694316625595093, -0.023168863728642464; E = 1.1835546270934694),
+        FourVector(-0.6508210301399231, -1.9260159730911255, -0.07063368707895279; E = 2.0342307933823145),
+    )
+    path_ref = (ToHelicityFrameParticle2((3, 4)), ToHelicityFrameParticle2(4))
+    paths = (
+        (ToHelicityFrame((3, 4, 1)), ToHelicityFrame((3, 4)), ToHelicityFrameParticle2(4)),
+        (ToHelicityFrame((3, 4, 2)), ToHelicityFrame((3, 4)), ToHelicityFrameParticle2(4)),
+    )
+    relatives = map(p -> compare_instruction_paths(path_ref, p, objs_local).relative, paths)
+    residual(t) = maximum(abs, t.Λ[:, 4] .- [0, 0, 0, 1])
+    @test maximum(residual, relatives) > sqrt(eps())
+
+    rebuild(a) = InstructionalDecayTrees._su2_rz(a.ϕ) *
+                 InstructionalDecayTrees._su2_ry(a.θ) *
+                 InstructionalDecayTrees._su2_rz(a.ψ)
+    boost(ξ) = LorentzTracker(
+        InstructionalDecayTrees._bz_xyze(ξ), InstructionalDecayTrees._su2_bz(ξ))
+
+    for relative in relatives
+        for atol in (InstructionalDecayTrees._default_atol(relative.Λ), 1e-10)
+            @test rebuild(wigner_zyz(relative; atol = atol)) ≈ relative.U atol = 1e-7
+            @test decode_lorentz_helicity(relative; atol = atol).ξ == 0
+        end
+        # composing rotations adds their errors, it does not multiply them
+        @test (relative * inv(relative)).scale < 2 * relative.scale
+        # a real boost is still seen, although the scale is the same
+        for ξ in (1e-4, -1e-4, 0.1)
+            @test_throws ArgumentError wigner_zyz(boost(ξ) * relative)
+            @test decode_lorentz_helicity(boost(ξ) * relative).ξ ≈ abs(ξ) rtol = 1e-2
+        end
+    end
+
+    # a matrix without cancelled boosts keeps the fixed tolerance
+    @test_throws ArgumentError wigner_zyz(boost(1e-7))
+    # however large the scale, the boost must stay below 1%
+    huge = LorentzTracker(boost(0.02).Λ, boost(0.02).U, 1e20)
+    @test_throws ArgumentError wigner_zyz(huge)
+end

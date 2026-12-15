@@ -10,7 +10,8 @@ Algebra details and matrix formulas:
 ## Tracked Execution
 
 ### Types
-- `LorentzTracker`: accumulated 4x4 Lorentz transformation `Λ` in `(px, py, pz, E)` basis plus accumulated SU(2) matrix `U`.
+- `LorentzTracker`: accumulated 4x4 Lorentz transformation `Λ` in `(px, py, pz, E)` basis plus accumulated SU(2) matrix `U`,
+  and the `scale` of the boosts multiplied, which sets the rounding tolerance of the decoders.
 - `TrackedState`: wraps `(objs, tracker)` and reuses existing `apply_decay_instruction` dispatch.
 
 ### Core helpers
