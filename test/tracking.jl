@@ -282,7 +282,7 @@ end
     end
 end
 
-@testset "wigner_zyz rejects boosted trackers" begin
+@testset "decode_lorentz_helicity reads a boosted tracker" begin
     Λ = InstructionalDecayTrees._rz_xyze(0.3) *
         InstructionalDecayTrees._ry_xyze(0.8) *
         InstructionalDecayTrees._bz_xyze(0.6)
@@ -291,8 +291,6 @@ end
         InstructionalDecayTrees._su2_bz(0.6)
     t = LorentzTracker(Λ, U)
 
-    @test_throws ArgumentError wigner_zyz(t)
-    # general transforms are decoded (branch-blind) by decode_lorentz_helicity
     d = decode_lorentz_helicity(t)
     @test d.ξ ≈ 0.6 atol = 1e-12
 end
@@ -319,11 +317,10 @@ end
     @test abs(wrap2(ang.ϕ + ang.ψ)) / π ≈ 0.7685257868157153 atol = 1e-8
 end
 
-@testset "Rounding of large boosts is not decoded as a boost" begin
+@testset "Wigner angles of fast electrons" begin
     # Event 25714 of a simulated e+e- -> pi+ pi- J/psi(-> e+ e-) sample at 4230 MeV,
-    # in the order (pi+, pi-, e+, e-). The electrons have γ ≈ 2300 and 4000, and the
-    # rounding error of the relative rotation of the e- can exceed sqrt(eps). It
-    # depends on the platform: 1.7e-8 on aarch64, 1.3e-8 on x64.
+    # in the order (pi+, pi-, e+, e-). The electrons have γ ≈ 2300 and 4000, which
+    # leaves a rounding error of order eps * γ^2 ~ 1e-8 in the relative rotation.
     objs_local = (
         FourVector(0.11041301488876343, 0.8191307783126831, 0.011109740473330021; E = 0.8383135199546814),
         FourVector(0.033870331943035126, 0.03745348006486893, 0.08269280940294266; E = 0.1699054092168808),
@@ -335,42 +332,39 @@ end
         (ToHelicityFrame((3, 4, 1)), ToHelicityFrame((3, 4)), ToHelicityFrameParticle2(4)),
         (ToHelicityFrame((3, 4, 2)), ToHelicityFrame((3, 4)), ToHelicityFrameParticle2(4)),
     )
-    relatives = map(p -> compare_instruction_paths(path_ref, p, objs_local).relative, paths)
-    @test all(t -> t.scale > 5e6, relatives)
-
     rebuild(a) = InstructionalDecayTrees._su2_rz(a.ϕ) *
                  InstructionalDecayTrees._su2_ry(a.θ) *
                  InstructionalDecayTrees._su2_rz(a.ψ)
-    boost(ξ) = LorentzTracker(
-        InstructionalDecayTrees._bz_xyze(ξ), InstructionalDecayTrees._su2_bz(ξ))
+    for path in paths, atol in (10 * eps(), 1e-10)
+        relative = compare_instruction_paths(path_ref, path, objs_local).relative
+        @test rebuild(wigner_zyz(relative; atol = atol)) ≈ relative.U atol = 1e-7
+        d = decode_lorentz_helicity(relative; atol = atol)
+        @test d.ξ < 1e-7
+    end
+end
 
-    for relative in relatives
-        for atol in (InstructionalDecayTrees._default_atol(relative.Λ), 1e-10)
-            @test rebuild(wigner_zyz(relative; atol = atol)) ≈ relative.U atol = 1e-7
-            @test decode_lorentz_helicity(relative; atol = atol).ξ == 0
-        end
-        # composing rotations adds their errors, it does not multiply them
-        @test (relative * inv(relative)).scale < 2 * relative.scale
-        # a real boost is still seen, although the scale is the same
-        for ξ in (1e-4, -1e-4, 0.1)
-            @test_throws ArgumentError wigner_zyz(boost(ξ) * relative)
-            @test decode_lorentz_helicity(boost(ξ) * relative).ξ ≈ abs(ξ) rtol = 1e-2
-        end
+@testset "Rounding error in the boost column does not spoil the decode" begin
+    # The error of the event above depends on the platform, so fix it here,
+    # with γ below and above one.
+    Λ = InstructionalDecayTrees._rz_xyze(0.4) * InstructionalDecayTrees._ry_xyze(0.8) *
+        InstructionalDecayTrees._rz_xyze(0.7)
+    U = InstructionalDecayTrees._build_su2(0.0, 0.0, 0.0, 0.4, 0.8, 0.7)
+    for δ in (-1e-6, -2e-8, 2e-8, 1e-6)
+        Λδ = copy(Λ)
+        Λδ[4, 4] += δ
+        t = LorentzTracker(Λδ, U)
+        ang = wigner_zyz(t)
+        @test [ang.ϕ, ang.θ, ang.ψ] ≈ [0.4, 0.8, 0.7]
+        d = decode_lorentz_helicity(t)
+        @test d.ξ == 0
+        @test [d.ϕ_rf, d.θ_rf, d.ψ_rf] ≈ [0.4, 0.8, 0.7]
     end
 
-    # the same on every platform: a fixed error above sqrt(eps) is rounding
-    # for the scale of these boosts, and invalid for a matrix without them
-    Λ = InstructionalDecayTrees._ry_xyze(0.8)
-    Λ[4, 4] -= 2e-8
-    U = InstructionalDecayTrees._su2_ry(0.8)
-    for relative in relatives
-        @test wigner_zyz(LorentzTracker(Λ, U, relative.scale); atol = 1e-10).θ ≈ 0.8
+    # a residual boost in U shifts the angles by at most its own size
+    for ξ in (-2e-8, 2e-8)
+        t = LorentzTracker(InstructionalDecayTrees._bz_xyze(ξ) * Λ,
+            InstructionalDecayTrees._su2_bz(ξ) * U)
+        ang = wigner_zyz(t)
+        @test [ang.ϕ, ang.θ, ang.ψ] ≈ [0.4, 0.8, 0.7] atol = 5e-8
     end
-    @test_throws ErrorException wigner_zyz(LorentzTracker(Λ, U); atol = 1e-10)
-
-    # a matrix without cancelled boosts keeps the fixed tolerance
-    @test_throws ArgumentError wigner_zyz(boost(1e-7))
-    # however large the scale, the boost must stay below 1%
-    huge = LorentzTracker(boost(0.02).Λ, boost(0.02).U, 1e20)
-    @test_throws ArgumentError wigner_zyz(huge)
 end

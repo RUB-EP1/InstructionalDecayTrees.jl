@@ -122,65 +122,23 @@ function _decode_rotation_zyz_su2(U::AbstractMatrix; atol::Real=_default_atol(U)
     return (ϕ = ϕw, θ = real(θ), ψ = normalize_psi(ψc))
 end
 
-"""
-    _rest_atol(T, atol, scale)
-
-Largest deviation of the boost column from `(0, 0, 0, 1)` that is attributed to
-rounding. The entries of a product of boosts with Lorentz factors `γ₁` and `γ₂`
-cancel from size `γ₁γ₂` (the `scale`) down to one, which leaves an error
-proportional to `eps(T) * γ₁γ₂`. The factor 64 is about eight times the largest
-ratio seen for electrons with `γ` up to 4000. The tolerance is capped at 1%:
-beyond that the rotation itself is lost to rounding.
-"""
-function _rest_atol(::Type{T}, atol::Real, scale::Real) where {T<:Real}
-    rounding = min(64 * eps(T) * scale, T(1) / 100)
-    return max(atol, sqrt(eps(T)), rounding)
-end
-
-function _decode_boost_xyze(M::AbstractMatrix; atol::Real=_default_atol(M), scale::Real=1)
+function _decode_boost_xyze(M::AbstractMatrix; atol::Real=_default_atol(M))
     # In (px,py,pz,E) basis, boosting the rest vector [0,0,0,1]
-    # corresponds to taking the fourth column.
-    v = M[:, 4]
-    γ = v[4]
-    abs_mom = sqrt(v[1]^2 + v[2]^2 + v[3]^2)
-    oneγ = one(γ)
-    zerom = zero(abs_mom)
-    # Products of helicity-frame transforms can be pure rotations up to
-    # rounding noise in the boost column. Decode those as zero boosts.
-    rest_atol = _rest_atol(_real_eltype(eltype(M)), atol, scale)
+    # corresponds to taking the fourth column. Its momentum fixes the boost;
+    # γ adds nothing and is ill-conditioned for the rapidity near γ = 1.
+    px, py, pz = M[1, 4], M[2, 4], M[3, 4]
+    abs_mom = sqrt(px^2 + py^2 + pz^2)
 
-    if abs(γ - oneγ) < rest_atol && abs_mom < rest_atol
-        zeroγ = zero(γ)
-        return (ϕ = zeroγ, θ = zeroγ, ξ = zeroγ)
+    # No direction can be assigned to a vanishing boost: γ - 1 ≈ p^2 / 2 < atol
+    if abs_mom^2 / 2 < atol
+        z = zero(abs_mom)
+        return (ϕ = z, θ = z, ξ = z)
     end
-
-    if γ < oneγ
-        if isapprox(γ, oneγ; atol = rest_atol)
-            γ = oneγ
-        else
-            error("gamma < 1 in Lorentz decode: not a valid Lorentz transformation.")
-        end
-    end
-
-    # asinh of the momentum, because acosh amplifies the rounding of γ near one
-    ξ = asinh(abs_mom)
-    ϕ = atan(v[2], v[1])
-    cinput = abs(abs_mom) <= atol ? zerom : v[3] / abs_mom
-    θ = acos(clamp(cinput, -oneγ, oneγ))
-
-    if abs(γ - oneγ) < atol
-        zeroγ = zero(γ)
-        return (ϕ = zeroγ, θ = zeroγ, ξ = zeroγ)
-    end
-    return (ϕ = ϕ, θ = θ, ξ = ξ)
+    return (ϕ = atan(py, px), θ = atan(hypot(px, py), pz), ξ = asinh(abs_mom))
 end
 
-function _decode_lorentz_helicity_zyz_xyze(
-    M::AbstractMatrix;
-    atol::Real=_default_atol(M),
-    scale::Real=1,
-)
-    b = _decode_boost_xyze(M; atol = atol, scale = scale)
+function _decode_lorentz_helicity_zyz_xyze(M::AbstractMatrix; atol::Real=_default_atol(M))
+    b = _decode_boost_xyze(M; atol = atol)
     M_rf = _bz_xyze(-b.ξ) * _ry_xyze(-b.θ) * _rz_xyze(-b.ϕ) * M
     rot = abs(b.ξ) < atol ? _decode_rotation_zyz_xyze(M[1:3, 1:3]) :
           _decode_rotation_zyz_xyze(M_rf[1:3, 1:3])
