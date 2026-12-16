@@ -282,7 +282,7 @@ end
     end
 end
 
-@testset "wigner_zyz rejects boosted trackers" begin
+@testset "decode_lorentz_helicity reads a boosted tracker" begin
     Λ = InstructionalDecayTrees._rz_xyze(0.3) *
         InstructionalDecayTrees._ry_xyze(0.8) *
         InstructionalDecayTrees._bz_xyze(0.6)
@@ -291,8 +291,6 @@ end
         InstructionalDecayTrees._su2_bz(0.6)
     t = LorentzTracker(Λ, U)
 
-    @test_throws ArgumentError wigner_zyz(t)
-    # general transforms are decoded (branch-blind) by decode_lorentz_helicity
     d = decode_lorentz_helicity(t)
     @test d.ξ ≈ 0.6 atol = 1e-12
 end
@@ -317,4 +315,56 @@ end
 
     @test ang.θ / π ≈ 0.0004819884356761267 atol = 1e-8
     @test abs(wrap2(ang.ϕ + ang.ψ)) / π ≈ 0.7685257868157153 atol = 1e-8
+end
+
+@testset "Wigner angles of fast electrons" begin
+    # Event 25714 of a simulated e+e- -> pi+ pi- J/psi(-> e+ e-) sample at 4230 MeV,
+    # in the order (pi+, pi-, e+, e-). The electrons have γ ≈ 2300 and 4000, which
+    # leaves a rounding error of order eps * γ^2 ~ 1e-8 in the relative rotation.
+    objs_local = (
+        FourVector(0.11041301488876343, 0.8191307783126831, 0.011109740473330021; E = 0.8383135199546814),
+        FourVector(0.033870331943035126, 0.03745348006486893, 0.08269280940294266; E = 0.1699054092168808),
+        FourVector(0.506537675857544, 1.0694316625595093, -0.023168863728642464; E = 1.1835546270934694),
+        FourVector(-0.6508210301399231, -1.9260159730911255, -0.07063368707895279; E = 2.0342307933823145),
+    )
+    path_ref = (ToHelicityFrameParticle2((3, 4)), ToHelicityFrameParticle2(4))
+    paths = (
+        (ToHelicityFrame((3, 4, 1)), ToHelicityFrame((3, 4)), ToHelicityFrameParticle2(4)),
+        (ToHelicityFrame((3, 4, 2)), ToHelicityFrame((3, 4)), ToHelicityFrameParticle2(4)),
+    )
+    rebuild(a) = InstructionalDecayTrees._su2_rz(a.ϕ) *
+                 InstructionalDecayTrees._su2_ry(a.θ) *
+                 InstructionalDecayTrees._su2_rz(a.ψ)
+    for path in paths, atol in (10 * eps(), 1e-10)
+        relative = compare_instruction_paths(path_ref, path, objs_local).relative
+        @test rebuild(wigner_zyz(relative; atol = atol)) ≈ relative.U atol = 1e-7
+        d = decode_lorentz_helicity(relative; atol = atol)
+        @test d.ξ < 1e-7
+    end
+end
+
+@testset "Rounding error in the boost column does not spoil the decode" begin
+    # The error of the event above depends on the platform, so fix it here,
+    # with γ below and above one.
+    Λ = InstructionalDecayTrees._rz_xyze(0.4) * InstructionalDecayTrees._ry_xyze(0.8) *
+        InstructionalDecayTrees._rz_xyze(0.7)
+    U = InstructionalDecayTrees._build_su2(0.0, 0.0, 0.0, 0.4, 0.8, 0.7)
+    for δ in (-1e-6, -2e-8, 2e-8, 1e-6)
+        Λδ = copy(Λ)
+        Λδ[4, 4] += δ
+        t = LorentzTracker(Λδ, U)
+        ang = wigner_zyz(t)
+        @test [ang.ϕ, ang.θ, ang.ψ] ≈ [0.4, 0.8, 0.7]
+        d = decode_lorentz_helicity(t)
+        @test d.ξ == 0
+        @test [d.ϕ_rf, d.θ_rf, d.ψ_rf] ≈ [0.4, 0.8, 0.7]
+    end
+
+    # a residual boost in U shifts the angles by at most its own size
+    for ξ in (-2e-8, 2e-8)
+        t = LorentzTracker(InstructionalDecayTrees._bz_xyze(ξ) * Λ,
+            InstructionalDecayTrees._su2_bz(ξ) * U)
+        ang = wigner_zyz(t)
+        @test [ang.ϕ, ang.θ, ang.ψ] ≈ [0.4, 0.8, 0.7] atol = 5e-8
+    end
 end

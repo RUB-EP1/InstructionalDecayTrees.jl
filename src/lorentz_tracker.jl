@@ -62,26 +62,26 @@ Extract active helicity-convention ZYZ Wigner angles `(ϕ, θ, ψ)` of a
 pure-rotation tracker, decoded from the tracked SU(2) matrix `t.U`.
 
 Wigner angles are defined for rotations. The relative transform between two
-helicity paths to the same particle is a pure rotation by construction; a
-tracker that still carries a boost (`ξ` above tolerance) raises an error —
-use [`decode_lorentz_helicity`](@ref) for general transforms.
+helicity paths to the same particle is a pure rotation by construction, up to
+the rounding error of the boosts that cancel in it. The angles are ratios of
+the elements of `t.U`, so this error shifts them by a comparable amount and
+needs no tolerance. Whether `t` is a rotation is not checked: the angles of a
+tracker that carries a real boost have no meaning — use
+[`decode_lorentz_helicity`](@ref) for general transforms.
 
 The spinor ±1 branch is intrinsic to the SU(2) decode: `ψ` is returned on
 `[-π, 3π)` and the angles rebuild `t.U` exactly (never `-t.U`), so Wigner
 `D^j` matrices built from them are phase-exact for half-integer `j`.
 
-Default `atol` is `10 * eps(T)` where `T = eltype(t.Λ)`.
+`atol` only decides when `θ` is so close to `0` or `π` that `ϕ` and `ψ` are not
+separately defined; one of them is then set to zero. Default is `10 * eps(T)`
+where `T = eltype(t.Λ)`.
 
 For an instructive comparison of SO(3) (`Λ`) vs SU(2) (`U`) decoders, see
 `docs/wigner_su2_so3.qmd`.
 """
-function wigner_zyz(t::LorentzTracker; atol::Real=_default_atol(t.Λ))
-    b = _decode_boost_xyze(t.Λ; atol = atol)
-    abs(b.ξ) < atol || throw(ArgumentError(
-        "wigner_zyz decodes Wigner angles of a pure rotation, but this tracker " *
-        "carries a boost (ξ ≈ $(b.ξ)). Use decode_lorentz_helicity for general transforms."))
-    return _decode_rotation_zyz_su2(t.U; atol = atol)
-end
+wigner_zyz(t::LorentzTracker; atol::Real=_default_atol(t.Λ)) =
+    _decode_rotation_zyz_su2(t.U; atol = atol)
 
 """
     _wigner_zyz_so3(t; atol=10*eps(T))

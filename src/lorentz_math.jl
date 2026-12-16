@@ -124,39 +124,17 @@ end
 
 function _decode_boost_xyze(M::AbstractMatrix; atol::Real=_default_atol(M))
     # In (px,py,pz,E) basis, boosting the rest vector [0,0,0,1]
-    # corresponds to taking the fourth column.
-    v = M[:, 4]
-    γ = v[4]
-    abs_mom = sqrt(v[1]^2 + v[2]^2 + v[3]^2)
-    oneγ = one(γ)
-    zerom = zero(abs_mom)
-    # Products of helicity-frame transforms can be pure rotations up to
-    # sqrt(eps) noise in the boost column. Decode those as zero boosts.
-    rest_atol = max(atol, sqrt(eps(_real_eltype(eltype(M)))))
+    # corresponds to taking the fourth column. Its momentum fixes the boost;
+    # γ adds nothing and is ill-conditioned for the rapidity near γ = 1.
+    px, py, pz = M[1, 4], M[2, 4], M[3, 4]
+    abs_mom = sqrt(px^2 + py^2 + pz^2)
 
-    if abs(γ - oneγ) < rest_atol && abs_mom < rest_atol
-        zeroγ = zero(γ)
-        return (ϕ = zeroγ, θ = zeroγ, ξ = zeroγ)
+    # No direction can be assigned to a vanishing boost: γ - 1 ≈ p^2 / 2 < atol
+    if abs_mom^2 / 2 < atol
+        z = zero(abs_mom)
+        return (ϕ = z, θ = z, ξ = z)
     end
-
-    if γ < oneγ
-        if isapprox(γ, oneγ; atol = atol)
-            γ = oneγ
-        else
-            error("gamma < 1 in Lorentz decode: not a valid Lorentz transformation.")
-        end
-    end
-
-    ξ = acosh(γ)
-    ϕ = atan(v[2], v[1])
-    cinput = abs(abs_mom) <= atol ? zerom : v[3] / abs_mom
-    θ = acos(clamp(cinput, -oneγ, oneγ))
-
-    if abs(γ - oneγ) < atol
-        zeroγ = zero(γ)
-        return (ϕ = zeroγ, θ = zeroγ, ξ = zeroγ)
-    end
-    return (ϕ = ϕ, θ = θ, ξ = ξ)
+    return (ϕ = atan(py, px), θ = atan(hypot(px, py), pz), ξ = asinh(abs_mom))
 end
 
 function _decode_lorentz_helicity_zyz_xyze(M::AbstractMatrix; atol::Real=_default_atol(M))

@@ -55,9 +55,9 @@ w = wigner_zyz(cmp.relative)
 
 The relative transform between two helicity paths to the same particle is a
 pure spatial rotation by construction (`ξ ≈ 0`) — the regime where SU(2)
-branch information matters. `wigner_zyz` enforces this contract: a tracker
-that still carries a boost raises an error (use `decode_lorentz_helicity`,
-which is branch-blind, for general transforms).
+branch information matters. `wigner_zyz` relies on this and does not check it:
+for a tracker that still carries a boost, use `decode_lorentz_helicity`,
+which is branch-blind.
 
 ## Internal decoders (tutorial only)
 
